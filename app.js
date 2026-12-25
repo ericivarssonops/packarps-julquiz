@@ -91,6 +91,23 @@
     o.start(t0);
     o.stop(t0 + dur + 0.05);
   }
+  function bell(freq, start, dur, gain) {
+    const ctx = ac();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + start;
+    [[1, 1], [2.76, 0.25], [5.4, 0.08]].forEach(([mult, amp]) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = freq * mult;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime((gain || 0.06) * amp, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(ctx.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.05);
+    });
+  }
   const SFX = {
     click() { if (soundOn) tone(520, 0, 0.08, "triangle", 0.06); },
     join() { if (!soundOn) return; tone(660, 0, 0.12, "triangle"); tone(880, 0.1, 0.16, "triangle"); },
@@ -99,6 +116,10 @@
     correct() { if (!soundOn) return; [523, 659, 784, 1046].forEach((f, i) => tone(f, i * 0.09, 0.22, "triangle", 0.1)); },
     wrong() { if (!soundOn) return; tone(220, 0, 0.25, "sawtooth", 0.06); tone(165, 0.18, 0.35, "sawtooth", 0.06); },
     reveal() { if (!soundOn) return; tone(392, 0, 0.18, "sine", 0.08); tone(587, 0.14, 0.3, "sine", 0.08); },
+    // Mjuk klockspels-"ding" när en ny fråga dyker upp
+    question() { if (!soundOn) return; bell(1318, 0, 0.9, 0.07); bell(1976, 0.0, 0.6, 0.02); },
+    // Liten positiv fanfar vid rätt svar
+    correctGentle() { if (!soundOn) return; bell(784, 0, 0.7, 0.05); bell(988, 0.12, 0.7, 0.05); bell(1175, 0.24, 1.0, 0.055); },
     fanfare() {
       if (!soundOn) return;
       const seq = [523, 659, 784, 1046, 784, 1046, 1318];
@@ -106,6 +127,102 @@
     },
     escalate() { if (!soundOn) return; [196, 247, 294, 392].forEach((f, i) => tone(f, i * 0.16, 0.5, "sawtooth", 0.05)); },
   };
+
+  /* ---------------- Julmusik (syntetiserad speldosa, allmän egendom-melodier) ---------------- */
+  // [MIDI-ton, längd i slag]; 0 = paus
+  const MELODIES = [
+    // Stilla natt (F. Gruber, 1818)
+    { beat: 0.62, notes: [[67,1.5],[69,0.5],[67,1],[64,3],[67,1.5],[69,0.5],[67,1],[64,3],[74,2],[74,1],[71,3],[72,2],[72,1],[67,3],[69,2],[69,1],[72,1.5],[71,0.5],[69,1],[67,1.5],[69,0.5],[67,1],[64,3],[69,2],[69,1],[72,1.5],[71,0.5],[69,1],[67,1.5],[69,0.5],[67,1],[64,3],[74,2],[74,1],[77,1.5],[74,0.5],[71,1],[72,3],[76,3],[72,1],[67,1],[64,1],[67,1.5],[65,0.5],[62,1],[60,3]] },
+    // Nu tändas tusen juleljus (E. Köhler, 1898)
+    { beat: 0.5, notes: [[67,1],[67,1],[67,1],[67,1],[67,1.5],[65,0.5],[64,1],[64,2],[65,1],[65,1],[65,1],[65,1],[65,1.5],[64,0.5],[62,1],[62,2],[64,1],[64,1],[64,1],[64,1],[64,1.5],[62,0.5],[60,1],[60,2],[62,1],[62,1],[62,1],[62,1],[62,1.5],[60,0.5],[59,1],[55,2],[67,1],[67,1],[67,1],[67,1],[67,1.5],[65,0.5],[64,1],[64,2],[65,1],[65,1],[65,1],[65,1],[65,1.5],[64,0.5],[62,1],[62,2],[67,1],[67,1],[69,1],[69,1],[71,2],[69,1],[67,3]] },
+    // O Tannenbaum (tysk folkmelodi)
+    { beat: 0.5, notes: [[60,1],[65,1.5],[65,0.5],[65,1],[67,1],[69,1.5],[69,0.5],[69,1],[69,1],[67,1],[69,1],[70,1],[64,1],[66,1],[65,2],[67,1],[72,1.5],[70,0.5],[70,1],[69,1],[69,1.5],[67,0.5],[67,1],[67,1],[65,1],[67,1],[69,1],[64,1],[66,1],[65,2]] },
+  ];
+  const Music = {
+    master: null, playing: false, want: false, timer: null, nextTime: 0, mi: 0, ni: 0, level: 0.075,
+    ensure() {
+      const ctx = ac();
+      if (!ctx) return null;
+      if (!this.master) { this.master = ctx.createGain(); this.master.gain.value = 0.0001; this.master.connect(ctx.destination); }
+      return ctx;
+    },
+    note(freq, t, dur) {
+      const ctx = audioCtx;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.9, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dur, 0.9));
+      const o = ctx.createOscillator(); o.type = "sine"; o.frequency.value = freq;
+      const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.value = freq * 3.01;
+      const g2 = ctx.createGain(); g2.gain.value = 0.18;
+      o.connect(g); o2.connect(g2).connect(g); g.connect(this.master);
+      o.start(t); o2.start(t); o.stop(t + dur + 1.2); o2.stop(t + dur + 1.2);
+    },
+    schedule() {
+      const ctx = audioCtx;
+      if (!ctx || !this.playing) return;
+      if (this.nextTime < ctx.currentTime) this.nextTime = ctx.currentTime + 0.05;
+      while (this.nextTime < ctx.currentTime + 0.6) {
+        const m = MELODIES[this.mi];
+        const [n, b] = m.notes[this.ni];
+        const dur = b * m.beat;
+        if (n) this.note(440 * Math.pow(2, (n - 69) / 12), this.nextTime, dur * 0.95);
+        this.nextTime += dur;
+        this.ni++;
+        if (this.ni >= m.notes.length) { this.ni = 0; this.mi = (this.mi + 1) % MELODIES.length; this.nextTime += 1.2; }
+      }
+    },
+    start() {
+      const ctx = this.ensure();
+      if (!ctx || this.playing) return;
+      this.playing = true;
+      this.nextTime = ctx.currentTime + 0.1;
+      this.schedule();
+      this.timer = setInterval(() => this.schedule(), 200);
+    },
+    fade(to, secs) {
+      if (!this.master || !audioCtx) return;
+      const g = this.master.gain, now = audioCtx.currentTime;
+      try { g.cancelScheduledValues(now); } catch (e) {}
+      g.setValueAtTime(Math.max(0.0001, g.value), now);
+      g.linearRampToValueAtTime(Math.max(0.0001, to), now + secs);
+    },
+    set(want) {
+      this.want = want;
+      if (want && soundOn && !document.hidden) {
+        if (!this.ensure()) return;
+        if (audioCtx.state !== "running") return; // väntar på första tryck (autoplay-regler)
+        this.start();
+        this.fade(this.level, 1.6);
+      } else if (this.playing) {
+        this.fade(0, 0.9);
+      }
+    },
+    refresh() { this.set(this.want); },
+  };
+  function unlockAudio() {
+    const ctx = ac();
+    if (ctx && ctx.state === "suspended") ctx.resume().then(() => Music.refresh()).catch(() => {});
+    else Music.refresh();
+  }
+  ["pointerdown", "touchend", "keydown", "click"].forEach((ev) => document.addEventListener(ev, unlockAudio, { passive: true }));
+  document.addEventListener("visibilitychange", () => Music.refresh());
+
+  // Vilka skärmar som ska ha julmusik: lobby och väntlägen mellan frågorna, aldrig under själva frågan.
+  const MUSIC_PHASES = ["lobby", "leaderboard", "intermission", "podium"];
+  let lastQuestionKey = null;
+  function updateAmbience() {
+    let phase = "start", key = null;
+    if (mode === "host" && host.game) { phase = host.game.phase; key = "h" + host.game.qIndex; }
+    else if (mode === "player") { phase = player.view ? player.view.phase : "lobby"; key = player.view ? "p" + player.view.qIndex : null; }
+    else if (mode === "solo") { phase = solo.phase || "intro"; key = "s" + solo.qIndex; }
+    if (phase === "results") phase = "podium";
+    // Musiken spelas på värdskärmen (TV/dator), i sololäge och på startsidan –
+    // inte på spelarnas mobiler, så att det inte blir eko i vardagsrummet.
+    Music.set(mode !== "player" && phase !== "question" && phase !== "reveal");
+    if (phase === "question" && key !== null && key !== lastQuestionKey) { lastQuestionKey = key; SFX.question(); }
+  }
+
   const soundBtn = document.getElementById("soundBtn");
   function renderSoundBtn() {
     soundBtn.textContent = soundOn ? "🔊" : "🔇";
@@ -115,6 +232,7 @@
     soundOn = !soundOn;
     try { localStorage.setItem(SOUND_KEY, soundOn ? "on" : "off"); } catch (e) {}
     renderSoundBtn();
+    Music.refresh();
     if (soundOn) SFX.click();
   });
   renderSoundBtn();
@@ -285,6 +403,7 @@
       else if (go === "join") renderJoin();
       else if (go === "solo") renderSoloIntro();
     }));
+    updateAmbience();
   }
 
   document.getElementById("brandBtn").addEventListener("click", () => {
@@ -576,7 +695,8 @@
     });
     g.phase = "reveal";
     saveHost();
-    SFX.reveal();
+    const anyRight = Object.values(g.results).some((r) => r && r.correct);
+    if (anyRight) SFX.correctGentle(); else SFX.reveal();
     hostBroadcast();
     renderHost();
   }
@@ -649,6 +769,7 @@
     if (g.phase === "question") startHostTicker();
     else stopTicker();
     if (g.phase === "podium") { confetti(9000); SFX.fanfare(); }
+    updateAmbience();
   }
 
   function hostLobbyHtml() {
@@ -885,6 +1006,7 @@
     $("#joinBtn").addEventListener("click", join);
     $("#nameIn").addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
     if (code.length === 4 && !saved.name) setTimeout(() => $("#nameIn").focus(), 100);
+    updateAmbience();
   }
   function showJoinErr(msg) {
     const e = $("#joinErr");
@@ -954,6 +1076,7 @@
       "</div></section>";
     const r = $("#retryJoin"); if (r) r.addEventListener("click", () => playerConnect());
     const c = $("#changeCode"); if (c) c.addEventListener("click", () => renderJoin(player.code));
+    updateAmbience();
   }
 
   function playerOnState(v) {
@@ -974,6 +1097,7 @@
   function renderPlayer() {
     const v = player.view;
     if (!v || mode !== "player") return;
+    updateAmbience();
     setRoomPill(v.code);
     if (v.phase === "lobby") {
       stopTicker();
@@ -1116,6 +1240,7 @@
     };
     $("#soloStart").addEventListener("click", start);
     $("#soloName").addEventListener("keydown", (e) => { if (e.key === "Enter") start(); });
+    updateAmbience();
   }
 
   function soloStartQuestion(i) {
@@ -1173,6 +1298,7 @@
 
   function renderSolo() {
     if (mode !== "solo") return;
+    updateAmbience();
     const q = QUESTIONS[solo.qIndex];
     if (solo.phase === "question") {
       app.innerHTML = '<section class="screen">' +
@@ -1274,5 +1400,5 @@
   else boot();
 
   // För felsökning/test
-  window.__packarp = { host, player, solo, QUESTIONS };
+  window.__packarp = { host, player, solo, QUESTIONS, Music };
 })();
